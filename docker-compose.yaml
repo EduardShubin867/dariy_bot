@@ -1,0 +1,10 @@
+services:
+  dariy_bot:
+    build: .
+    container_name: dariy_bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+      - ./prompt:/app/prompt

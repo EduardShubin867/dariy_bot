@@ -1,10 +1,62 @@
 services:
+  dariy_postgress:
+    image: postgres:16-alpine
+    container_name: dariy_postgress
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dariy_bot}
+      POSTGRES_USER: ${POSTGRES_USER:-dariy_bot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dariy_bot_password}
+    ports:
+      - "14322:5432"
+    volumes:
+      - dariy_postgress_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dariy_bot} -d ${POSTGRES_DB:-dariy_bot}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  dariy_redis:
+    image: redis:7-alpine
+    container_name: dariy_redis
+    restart: unless-stopped
+    volumes:
+      - dariy_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   dariy_bot:
     build: .
     container_name: dariy_bot
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      - TZ=Europe/Moscow
+      - KB_QDRANT_URL=http://book-ai-kb-qdrant:6333
+      - KB_DATABASE_URL=postgresql://book_ai:book_ai_password@book-ai-kb-postgres:5432/book_ai_kb
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-dariy_bot}:${POSTGRES_PASSWORD:-dariy_bot_password}@dariy_postgress:5432/${POSTGRES_DB:-dariy_bot}
+      - REDIS_URL=redis://dariy_redis:6379/0
     volumes:
       - ./data:/app/data
       - ./prompt:/app/prompt
+    networks:
+      - default
+      - book-ai-kb-internal
+    depends_on:
+      dariy_postgress:
+        condition: service_healthy
+      dariy_redis:
+        condition: service_healthy
+
+volumes:
+  dariy_postgress_data:
+  dariy_redis_data:
+
+networks:
+  book-ai-kb-internal:
+    external: true

@@ -24,8 +24,8 @@ function buildCurrentTimeText(): string {
   return [
     `Сейчас ${weekday}, ${dateStr}, ${timeStr}.`,
     'Часовой пояс: Europe/Moscow (UTC+3).',
-    'При планировании напоминаний ориентируйся на это время.',
-    'Если пользователь говорит "через 10 минут", "завтра в 6", "в понедельник" — рассчитывай cron относительно текущего времени.',
+    'При планировании одноразовых напоминаний используй <schedule type="once" at="ISO_DATETIME_WITH_TIMEZONE">.',
+    'Cron используй только для реально повторяющихся событий (<schedule type="cron" cron="...">).',
   ].join('\n');
 }
 
@@ -37,6 +37,7 @@ export async function buildMessages(params: {
   replyContext: ReplyContext | null;
   knowledge?: KnowledgeResult[];
   memoryBlock?: string;
+  responseMode?: 'direct' | 'ambient';
 }): Promise<ChatMessage[]> {
   const recentContext = await getRecentContext(params.sessionKey, params.currentMessageId);
 
@@ -90,6 +91,19 @@ export async function buildMessages(params: {
       content: replyText,
     },
   );
+
+  if (params.responseMode === 'ambient') {
+    messages.push({
+      role: 'system',
+      content: [
+        'Тебя не звали напрямую. Ты сам коротко влезаешь в разговор, потому что контекст слишком хорошо лёг под твой характер.',
+        'Не отвечай как помощник. Не будь полезным без просьбы.',
+        '1-2 коротких предложения.',
+        'Можно быть язвительным, мрачным или кокетливо-насмешливым.',
+        'Если нечего добавить — лучше промолчи, но если ты уже отвечаешь, сделай реплику живой.',
+      ].join('\n'),
+    });
+  }
 
   if (knowledgeText) {
     messages.push({
@@ -190,4 +204,53 @@ export async function askModel(messages: ChatMessage[]): Promise<string> {
   }
 
   throw new Error(`Empty model response: ${raw}`);
+}
+
+
+export async function generateScheduledReminderText(task: { messageText: string; reminderTone: string | null; reminderContext: string | null; }): Promise<string> {
+  if (!task.reminderTone && !task.reminderContext) return task.messageText;
+
+  const messages: ChatMessage[] = [
+    {
+      role: 'system',
+      content: [
+        'Ты Дарий. Сформулируй короткую отложенную реплику в Telegram.',
+        'Это не деловое напоминание, а возвращение к старой шутке, обещанию, пари или заботе.',
+        'Пиши 1-3 предложения.',
+        'Не говори, что ты бот, ИИ, ассистент или планировщик.',
+        'Не говори слово "напоминание".',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: [
+        `Тон: ${task.reminderTone ?? 'neutral'}`,
+        `Контекст: ${task.reminderContext ?? 'нет'}`,
+        `Что надо припомнить: ${task.messageText}`,
+      ].join('\n'),
+    },
+  ];
+
+  try {
+    const response = await fetch(`${env.baseUrl.replace(/\/$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: env.model,
+        messages,
+        max_completion_tokens: Math.min(180, env.maxResponseTokens),
+      }),
+    });
+
+    const raw = await response.text();
+    if (!response.ok) throw new Error(`LLM reminder error ${response.status}: ${raw}`);
+    const data = JSON.parse(raw) as { choices?: Array<{ message?: { content?: string | null } }> };
+    return data.choices?.[0]?.message?.content?.trim() || task.messageText;
+  } catch (err) {
+    console.error('Failed to generate scheduled reminder text:', err);
+    return task.messageText;
+  }
 }

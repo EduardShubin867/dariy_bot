@@ -55,6 +55,16 @@ export const env = {
 
   cooldownPerUserMs: Number(process.env.COOLDOWN_PER_USER_MS ?? 1500),
 
+  ambientReplies: boolEnv('AMBIENT_REPLIES', false),
+  ambientReplyChance: Number(process.env.AMBIENT_REPLY_CHANCE ?? 0.03),
+  ambientMinIntervalMs: Number(process.env.AMBIENT_MIN_INTERVAL_MS ?? 30 * 60 * 1000),
+  ambientContextMessages: Number(process.env.AMBIENT_CONTEXT_MESSAGES ?? 12),
+  ambientRequireKeyword: boolEnv('AMBIENT_REQUIRE_KEYWORD', true),
+  ambientKeywords: (process.env.AMBIENT_KEYWORDS ?? 'монстр,монстры,ночь,страх,страшно,магия,магическое,смерть,умер,труп,кровь,проклятие,демон,нечисть,вампир,упырь,кладбище,темнота,убью,убиться,пиздец,ахаха,лол,ору,хд,пхах,завтра точно,если я не,напомните,потом сделаю')
+    .split(',')
+    .map((v) => v.trim().toLowerCase())
+    .filter(Boolean),
+
   // Knowledge base
   kbQdrantUrl: process.env.KB_QDRANT_URL ?? 'http://localhost:26333',
   kbDatabaseUrl: process.env.KB_DATABASE_URL ?? 'postgresql://book_ai:book_ai_password@localhost:25433/book_ai_kb',

@@ -1,0 +1,11 @@
+ALTER TABLE scheduled_tasks
+  ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'cron',
+  ADD COLUMN IF NOT EXISTS run_at TIMESTAMPTZ NULL,
+  ALTER COLUMN cron_expression DROP NOT NULL,
+  ADD COLUMN IF NOT EXISTS reminder_context TEXT NULL,
+  ADD COLUMN IF NOT EXISTS reminder_tone TEXT NULL,
+  ADD COLUMN IF NOT EXISTS created_by_message_id TEXT NULL;
+
+UPDATE scheduled_tasks
+SET kind = 'cron'
+WHERE kind IS NULL;

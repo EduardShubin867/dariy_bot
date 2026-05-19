@@ -13,7 +13,7 @@ import {
   isAllowedChat,
 } from './telegram.js';
 import { cleanTriggerText } from './text.js';
-import { shouldRespond, checkCooldown } from './triggers.js';
+import { shouldRespond, shouldAmbientRespond, checkCooldown } from './triggers.js';
 import { buildMessages, askModel } from './llm.js';
 import { searchKnowledge } from './knowledge.js';
 import {
@@ -113,22 +113,25 @@ export function registerMessageHandler(bot: Bot) {
       return;
     }
 
-    const trigger = await shouldRespond(ctx, sessionKey);
+    const directTrigger = await shouldRespond(ctx, sessionKey);
+    let trigger = directTrigger;
+    let responseMode: 'direct' | 'ambient' = 'direct';
 
-    if (!trigger.ok) {
-      if (incomingItem) {
-        await appendTimeline(sessionKey, incomingItem);
+    if (incomingItem) {
+      await appendTimeline(sessionKey, incomingItem);
+    }
+
+    if (!directTrigger.ok) {
+      const ambientTrigger = await shouldAmbientRespond(ctx, sessionKey);
+      if (!ambientTrigger.ok) {
+        return;
       }
-
-      return;
+      trigger = ambientTrigger;
+      responseMode = 'ambient';
     }
 
     if (!checkCooldown(ctx)) {
       console.log('Dropped by cooldown');
-
-      if (incomingItem) {
-        await appendTimeline(sessionKey, incomingItem);
-      }
 
       return;
     }
@@ -195,14 +198,11 @@ export function registerMessageHandler(bot: Bot) {
         replyContext,
         knowledge,
         memoryBlock,
+        responseMode,
       });
 
       let answer = await withTyping(ctx, () => askModel(messages));
       answer = await extractAndCreateSchedules(answer, ctx);
-
-      if (incomingItem) {
-        await appendTimeline(sessionKey, incomingItem);
-      }
 
       const sent = await replyToCurrentMessage(ctx, answer);
 
@@ -224,6 +224,10 @@ export function registerMessageHandler(bot: Bot) {
           await saveMessage(memoryKey, 'assistant', answer, String(sent.message_id));
         } catch (err) {
           console.error('Failed to save messages to memory:', err);
+        }
+
+        if (responseMode === 'ambient') {
+          return;
         }
 
         try {

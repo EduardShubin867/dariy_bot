@@ -39,7 +39,8 @@ export async function buildMessages(params: {
   memoryBlock?: string;
   responseMode?: 'direct' | 'ambient';
 }): Promise<ChatMessage[]> {
-  const recentContext = await getRecentContext(params.sessionKey, params.currentMessageId);
+  const contextLimit = params.responseMode === 'ambient' ? Math.max(env.ambientContextMessages, env.maxContextMessages) : env.maxContextMessages;
+  const recentContext = await getRecentContext(params.sessionKey, params.currentMessageId, contextLimit);
 
   const contextText = recentContext.length
     ? recentContext.map(formatTimelineItem).join('\n')
@@ -96,8 +97,9 @@ export async function buildMessages(params: {
     messages.push({
       role: 'system',
       content: [
-        'Тебя не звали напрямую. Ты сам коротко влезаешь в разговор, потому что контекст слишком хорошо лёг под твой характер.',
-        'Не отвечай как помощник. Не будь полезным без просьбы.',
+        'Тебя не звали напрямую. Это разговор людей между собой, а не запрос к тебе.',
+        'Говори так, будто подхватываешь тему чата по контексту, а не будто тебе задали вопрос.',
+        'Не отвечай как помощник и не делай вид, что к тебе обратились.',
         '1-2 коротких предложения.',
         'Можно быть язвительным, мрачным или кокетливо-насмешливым.',
         'Если нечего добавить — лучше промолчи, но если ты уже отвечаешь, сделай реплику живой.',
@@ -112,13 +114,18 @@ export async function buildMessages(params: {
     });
   }
 
+  const finalUserInstruction =
+    params.responseMode === 'ambient'
+      ? 'Это обычная реплика участника чата, она не адресована тебе напрямую. Ответь только если твоя фраза уместно продолжает общий разговор по контексту.'
+      : 'Ответь только на это последнее сообщение.';
+
   messages.push({
     role: 'user',
     content: [
       'Последнее сообщение, на которое нужно ответить сейчас:',
       `${params.senderName}: ${params.userText}`,
       '',
-      'Ответь только на это последнее сообщение.',
+      finalUserInstruction,
     ].join('\n'),
   });
 

@@ -1,10 +1,9 @@
+import { env } from './config.js';
 import { redis } from './redis.js';
 import type { TimelineItem } from './types.js';
 
 const TIMELINE_PREFIX = 'dariy:timeline:';
 const MSG_PREFIX = 'dariy:msg:';
-const MAX_TIMELINE_ITEMS = 80;
-const MAX_CONTEXT_MESSAGES = 35;
 const MSG_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 
 function timelineKey(sessionKey: string): string {
@@ -34,7 +33,7 @@ export async function appendTimeline(sessionKey: string, item: TimelineItem): Pr
 
   const pipeline = redis.pipeline();
   pipeline.rpush(key, itemJson);
-  pipeline.ltrim(key, -MAX_TIMELINE_ITEMS, -1);
+  pipeline.ltrim(key, -env.maxTimelineItems, -1);
   pipeline.set(messageKey(sessionKey, item.messageId), itemJson, 'EX', MSG_TTL_SECONDS);
   await pipeline.exec();
 }
@@ -42,9 +41,11 @@ export async function appendTimeline(sessionKey: string, item: TimelineItem): Pr
 export async function getRecentContext(
   sessionKey: string,
   currentMessageId: number | null,
+  limit: number = env.maxContextMessages,
 ): Promise<TimelineItem[]> {
   const key = timelineKey(sessionKey);
-  const raw = await redis.lrange(key, -MAX_CONTEXT_MESSAGES, -1);
+  const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.floor(limit)) : env.maxContextMessages;
+  const raw = await redis.lrange(key, -safeLimit, -1);
 
   const items: TimelineItem[] = [];
   for (const str of raw) {
@@ -82,7 +83,7 @@ export async function findUserInTimeline(
   name: string,
 ): Promise<{ userId: number; username: string | null; firstName: string } | null> {
   const key = timelineKey(sessionKey);
-  const raw = await redis.lrange(key, -MAX_TIMELINE_ITEMS, -1);
+  const raw = await redis.lrange(key, -env.maxTimelineItems, -1);
 
   const normalized = name.toLowerCase().trim();
 
